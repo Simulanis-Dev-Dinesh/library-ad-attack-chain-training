@@ -4,21 +4,21 @@ name: library-ad-attack-chain-training
 hosts:
   - name: attacker
     base_box:
-      image: kali
-      mgmt_user: debian
-    flavor: standard.small
+      image: Kali-Linux-RedTeam-Workstation-v1.0
+      mgmt_user: kali
+    flavor: mcte.webdashboard
 
   - name: dc
     base_box:
-      image: windows-server-2025
-      mgmt_user: windows
-    flavor: standard.small
+      image: Windows-DomainController
+      mgmt_user: Administrator
+    flavor: mcte.domain-controller
 
   - name: member
     base_box:
-      image: windows-10
-      mgmt_user: windows
-    flavor: standard.small
+      image: Windows-User-Workstation
+      mgmt_user: labadmin
+    flavor: crczp.medium
 
 routers:
   - name: router
@@ -43,11 +43,9 @@ net_mappings:
   - host: attacker
     network: attacker-switch
     ip: 192.168.50.23
-
   - host: dc
     network: corp-switch
     ip: 192.168.40.10
-
   - host: member
     network: corp-switch
     ip: 192.168.40.20
@@ -56,9 +54,10 @@ router_mappings:
   - router: router
     network: corp-switch
     ip: 192.168.40.1
-
   - router: router
     network: attacker-switch
     ip: 192.168.50.1
 
-groups: []
+groups:
+  - name: windows
+    nodes: [dc, member]
