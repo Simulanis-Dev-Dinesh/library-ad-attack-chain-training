@@ -1,0 +1,10 @@
+# For more details about APG Variables see https://docs.platform.cyberrange.cz/user-guide-advanced/sandboxes/apg-variables/
+
+member_flag:
+    type: text
+
+privesc_flag:
+    type: text
+
+domain_flag:
+    type: text

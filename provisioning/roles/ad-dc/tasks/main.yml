@@ -1,0 +1,214 @@
+---
+# Provisions DC01.corp.local: promotes the server to a domain controller,
+# creates the lab accounts and ACL misconfigurations, and places the flag.
+
+- name: Check whether the server is already a domain controller
+  ansible.windows.win_powershell:
+    script: |
+      Import-Module ActiveDirectory -ErrorAction SilentlyContinue
+      $result = ''
+      try { $result = (Get-ADDomain -ErrorAction Stop).DNSRoot } catch { $result = '' }
+      Write-Output $result
+  register: domain_check
+  failed_when: false
+  changed_when: false
+
+- name: Set promotion state fact
+  ansible.builtin.set_fact:
+    dc_promoted: '{{ (domain_check.output | default([]) | join("") | trim | length) > 0 }}'
+
+- name: Rename domain controller
+  ansible.windows.win_computername:
+    name: '{{ dc_hostname }}'
+  register: dc_rename
+  when: not dc_promoted
+
+- name: Reboot after rename
+  ansible.windows.win_reboot:
+    reboot_timeout: 600
+  when:
+    - not dc_promoted
+    - dc_rename.changed
+
+- name: Install AD DS and DNS features
+  ansible.windows.win_feature:
+    name:
+      - AD-Domain-Services
+      - DNS
+      - RSAT-AD-Tools
+    include_management_tools: true
+  when: not dc_promoted
+  register: ad_ds_features
+
+- name: Promote server to domain controller
+  ansible.windows.win_powershell:
+    script: |
+      $dsrmPassword = ConvertTo-SecureString -String '{{ safe_mode_password }}' -AsPlainText -Force
+      Install-ADDSForest -DomainName '{{ domain_name }}' `
+        -SafeModeAdministratorPassword $dsrmPassword `
+        -InstallDns:$true `
+        -NoRebootOnCompletion:$true `
+        -Force:$true
+  when: not dc_promoted
+
+- name: Reboot to complete promotion
+  ansible.windows.win_reboot:
+    reboot_timeout: 1200
+  when: not dc_promoted
+
+- name: Wait for Active Directory to become available
+  ansible.windows.win_powershell:
+    script: |
+      Import-Module ActiveDirectory -ErrorAction SilentlyContinue
+      $ready = 'no'
+      for ($i = 0; $i -lt 20; $i++) {
+        try { Get-ADDomain -ErrorAction Stop | Out-Null; $ready = 'yes'; break }
+        catch { Start-Sleep -Seconds 15 }
+      }
+      Write-Output $ready
+  register: ad_ready
+  until: ad_ready.output | default([]) | join('') | trim == 'yes'
+  retries: 4
+  delay: 30
+
+- name: Ensure the DC uses itself as its DNS server
+  ansible.windows.win_powershell:
+    script: |
+      $adapter = Get-DnsClientServerAddress -AddressFamily IPv4 |
+        Where-Object { $_.InterfaceAlias -notlike '*Loopback*' } |
+        Select-Object -First 1
+      if ($adapter) {
+        Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses '{{ dc_ip }}'
+      }
+
+- name: Configure lab domain objects (OUs, users, SPN, Administrator password)
+  ansible.windows.win_powershell:
+    script: |
+      Import-Module ActiveDirectory
+      $domain = Get-ADDomain
+
+      foreach ($ouName in @('Staff', 'Services')) {
+        if (-not (Get-ADOrganizationalUnit -Filter "Name -eq '$ouName'" -ErrorAction SilentlyContinue)) {
+          New-ADOrganizationalUnit -Name $ouName -Path $domain.DistinguishedName
+        }
+      }
+
+      $accounts = @(
+        [pscustomobject]@{ Name = 'intern';     Password = '{{ intern_password }}';     OU = 'Staff';    Description = 'Junior analyst account' },
+        [pscustomobject]@{ Name = 'sqlservice'; Password = '{{ sqlservice_password }}'; OU = 'Services'; Description = 'SQL Server service account' },
+        [pscustomobject]@{ Name = 'svc_backup'; Password = '{{ svc_backup_password }}'; OU = 'Services'; Description = 'Backup service account' }
+      )
+      foreach ($account in $accounts) {
+        $path = "OU=$($account.OU),$($domain.DistinguishedName)"
+        if (-not (Get-ADUser -Filter "sAMAccountName -eq '$($account.Name)'" -ErrorAction SilentlyContinue)) {
+          New-ADUser -Name $account.Name -SamAccountName $account.Name `
+            -UserPrincipalName "$($account.Name)@$($domain.DNSRoot)" `
+            -AccountPassword (ConvertTo-SecureString $account.Password -AsPlainText -Force) `
+            -Path $path -Enabled $true -PasswordNeverExpires $true `
+            -Description $account.Description
+        }
+      }
+
+      # SPN registration is what makes sqlservice Kerberoastable
+      Set-ADUser -Identity 'sqlservice' -ServicePrincipalName '{{ sqlservice_spn }}'
+
+      # Fixed Administrator password so the DCSync answer is deterministic
+      $admin = [ADSI]"WinNT://./Administrator"
+      $admin.PasswordSet('{{ admin_password }}')
+
+- name: Grant sqlservice GenericAll over svc_backup
+  ansible.windows.win_powershell:
+    script: |
+      Import-Module ActiveDirectory
+      $target = Get-ADUser 'svc_backup'
+      $trusteeSid = (Get-ADUser 'sqlservice').ObjectSid
+      $path = "AD:\$($target.DistinguishedName)"
+      $acl = Get-Acl $path
+      $alreadyGranted = $false
+      foreach ($entry in $acl.Access) {
+        if ($entry.IdentityReference -eq $trusteeSid -and
+            $entry.ActiveDirectoryRights.ToString() -eq 'GenericAll') {
+          $alreadyGranted = $true
+        }
+      }
+      if (-not $alreadyGranted) {
+        $rule = New-Object System.DirectoryServices.ActiveDirectoryAccessRule(
+          $trusteeSid, 'GenericAll', 'Allow')
+        $acl.AddAccessRule($rule)
+        Set-Acl $path $acl
+      }
+
+- name: Grant replication (DCSync) rights to svc_backup
+  ansible.windows.win_powershell:
+    script: |
+      Import-Module ActiveDirectory
+      $domain = Get-ADDomain
+      $sid = (Get-ADUser 'svc_backup').ObjectSid
+      $path = "AD:\$($domain.DistinguishedName)"
+      $acl = Get-Acl $path
+      # DS-Replication-Get-Changes and DS-Replication-Get-Changes-All
+      $guids = @(
+        [Guid]'1131f6aa-9c07-11d1-f79f-00c04fc2dcd2',
+        [Guid]'1131f6ad-9c07-11d1-f79f-00c04fc2dcd2'
+      )
+      foreach ($guid in $guids) {
+        $existing = $false
+        foreach ($entry in $acl.Access) {
+          if ($entry.IdentityReference -eq $sid -and
+              $entry.ObjectType -eq $guid -and
+              $entry.ActiveDirectoryRights.ToString() -eq 'ExtendedRight') {
+            $existing = $true
+          }
+        }
+        if (-not $existing) {
+          $rule = New-Object System.DirectoryServices.ActiveDirectoryAccessRule(
+            $sid, 'ExtendedRight', 'Allow', $guid, 'All')
+          $acl.AddAccessRule($rule)
+        }
+      }
+      Set-Acl $path $acl
+
+- name: Create finance share folder
+  ansible.windows.win_file:
+    path: C:\Shares\Finance
+    state: directory
+
+- name: Place IT note in finance share
+  ansible.windows.win_copy:
+    dest: C:\Shares\Finance\note.txt
+    content: |
+      MEMO - IT department
+
+      The SQL Server integration runs under the domain service account
+      "sqlservice" (SPN MSSQLSvc/DC01.corp.local:1433). The vendor set a
+      temporary password during rollout - TODO: rotate it and move the
+      account into the managed service accounts group.
+
+      This share is hidden on purpose, do not advertise it.
+
+- name: Allow all domain users to read the finance note
+  ansible.windows.win_acl:
+    path: C:\Shares\Finance
+    user: '{{ domain_netbios }}\Domain Users'
+    rights: Read
+    type: allow
+    state: present
+
+- name: Create hidden FINANCE$ share
+  ansible.windows.win_share:
+    name: 'Finance$'
+    path: C:\Shares\Finance
+    description: 'Finance documents (restricted)'
+    full: Administrators
+    read: '{{ domain_netbios }}\Domain Users'
+    state: present
+
+- name: Ensure Administrator desktop folder exists
+  ansible.windows.win_file:
+    path: C:\Users\Administrator\Desktop
+    state: directory
+
+- name: Place domain flag
+  ansible.windows.win_copy:
+    dest: C:\Users\Administrator\Desktop\domain_flag.txt
+    content: '{{ domain_flag }}'

@@ -1,0 +1,64 @@
+---
+name: library-ad-attack-chain-training
+
+hosts:
+  - name: attacker
+    base_box:
+      image: kali
+      mgmt_user: debian
+    flavor: standard.small
+
+  - name: dc
+    base_box:
+      image: windows-server-2025
+      mgmt_user: windows
+    flavor: standard.medium
+
+  - name: member
+    base_box:
+      image: windows-10
+      mgmt_user: windows
+    flavor: standard.medium
+
+routers:
+  - name: router
+    base_box:
+      image: debian-12-x86_64
+      mgmt_user: debian
+    flavor: standard.small
+
+wan:
+  name: internet-connection
+  cidr: 100.100.100.0/24
+
+networks:
+  - name: corp-switch
+    cidr: 192.168.40.0/24
+    accessible_by_user: False
+
+  - name: attacker-switch
+    cidr: 192.168.50.0/24
+
+net_mappings:
+  - host: attacker
+    network: attacker-switch
+    ip: 192.168.50.23
+
+  - host: dc
+    network: corp-switch
+    ip: 192.168.40.10
+
+  - host: member
+    network: corp-switch
+    ip: 192.168.40.20
+
+router_mappings:
+  - router: router
+    network: corp-switch
+    ip: 192.168.40.1
+
+  - router: router
+    network: attacker-switch
+    ip: 192.168.50.1
+
+groups: []

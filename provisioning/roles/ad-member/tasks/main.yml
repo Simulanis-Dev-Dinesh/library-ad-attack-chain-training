@@ -1,0 +1,127 @@
+---
+# Provisions WS01.corp.local: joins the domain and plants the
+# local privilege escalation misconfiguration plus the two flags.
+
+- name: Wait for the domain controller to become reachable
+  ansible.builtin.wait_for:
+    host: '{{ dc_ip }}'
+    port: 53
+    timeout: 600
+
+- name: Point workstation DNS at the domain controller
+  ansible.windows.win_powershell:
+    script: |
+      $adapter = Get-DnsClientServerAddress -AddressFamily IPv4 |
+        Where-Object { $_.InterfaceAlias -notlike '*Loopback*' } |
+        Select-Object -First 1
+      if ($adapter) {
+        Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses '{{ dc_ip }}'
+      }
+
+- name: Rename workstation
+  ansible.windows.win_computername:
+    name: '{{ member_hostname }}'
+  register: member_rename
+
+- name: Reboot after rename
+  ansible.windows.win_reboot:
+    reboot_timeout: 600
+  when: member_rename.changed
+
+- name: Join the domain
+  ansible.windows.win_domain_membership:
+    dns_domain_name: '{{ domain_name }}'
+    domain_admin_user: '{{ domain_netbios }}\{{ join_user }}'
+    domain_admin_password: '{{ join_password }}'
+    state: domain
+    workgroup: WORKGROUP
+  register: domain_join
+
+- name: Reboot after domain join
+  ansible.windows.win_reboot:
+    reboot_timeout: 900
+  when: domain_join.changed
+
+- name: Wait for domain connectivity
+  ansible.windows.win_powershell:
+    script: |
+      $joined = 'no'
+      for ($i = 0; $i -lt 20; $i++) {
+        if ((Get-WmiObject Win32_ComputerSystem).PartOfDomain) { $joined = 'yes'; break }
+        Start-Sleep -Seconds 15
+      }
+      Write-Output $joined
+  register: domain_ready
+  until: domain_ready.output | default([]) | join('') | trim == 'yes'
+  retries: 3
+  delay: 20
+
+- name: Allow sqlservice to administer the workstation
+  ansible.windows.win_group_membership:
+    name: Administrators
+    members:
+      - '{{ domain_netbios }}\sqlservice'
+    state: present
+
+# --- Local privilege escalation misconfiguration ---
+# Service "LabSync" runs as SYSTEM with an unquoted binary path inside a
+# directory that all users can write to (classic T1574.009 setup).
+
+- name: Create LabSync service directory
+  ansible.windows.win_file:
+    path: 'C:\Lab\lab sync'
+    state: directory
+
+- name: Place service binary (copy of whoami)
+  ansible.windows.win_copy:
+    remote_src: true
+    src: C:\Windows\System32\whoami.exe
+    dest: 'C:\Lab\lab sync\sync.exe'
+
+- name: Make Lab directory writable for all users
+  ansible.windows.win_acl:
+    path: C:\Lab
+    user: Users
+    rights: Modify
+    type: allow
+    state: present
+
+- name: Create misconfigured LabSync service
+  ansible.windows.win_command:
+    argv:
+      - sc.exe
+      - create
+      - LabSync
+      - binPath=
+      - C:\Lab\lab sync\sync.exe
+      - start=
+      - auto
+  register: lab_sync_create
+  failed_when:
+    - lab_sync_create.rc != 0
+    - lab_sync_create.stderr is not search('1073')
+  changed_when: lab_sync_create.rc == 0
+
+# --- Flags ---
+
+- name: Place member flag (readable by all users)
+  ansible.windows.win_copy:
+    dest: C:\Users\Public\member_flag.txt
+    content: '{{ member_flag }}'
+
+- name: Place privesc flag
+  ansible.windows.win_copy:
+    dest: C:\ProgramData\privesc_flag.txt
+    content: '{{ privesc_flag }}'
+
+- name: Restrict privesc flag to administrators only
+  ansible.windows.win_command:
+    argv:
+      - icacls
+      - C:\ProgramData\privesc_flag.txt
+      - /inheritance:r
+      - /grant
+      - Administrators:F
+      - /grant
+      - SYSTEM:F
+  changed_when: true

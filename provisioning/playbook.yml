@@ -1,0 +1,27 @@
+---
+# Provisions the AD attack chain lab:
+#   dc     - Windows Server domain controller (DC01.corp.local)
+#   member - Windows 10 domain-joined workstation (WS01.corp.local)
+#   attacker - Kali Linux attack workstation
+#
+# Flags (member_flag, privesc_flag, domain_flag) are APG variables
+# injected by the platform at sandbox creation time (see variables.yml).
+
+- name: Set up domain controller
+  hosts: dc
+  roles:
+    - role: ad-dc
+      domain_flag: "{{ domain_flag }}"
+
+- name: Set up member workstation
+  hosts: member
+  roles:
+    - role: ad-member
+      member_flag: "{{ member_flag }}"
+      privesc_flag: "{{ privesc_flag }}"
+
+- name: Set up attacker workstation
+  hosts: attacker
+  become: true
+  roles:
+    - role: attacker-tools

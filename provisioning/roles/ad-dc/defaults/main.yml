@@ -1,0 +1,31 @@
+---
+# Lab constants. The fixed passwords exist so that the training answers
+# (e.g. the DCSync NTLM hash) are deterministic. Every sandbox is a fresh
+# disposable VM - do not reuse these credentials anywhere else.
+
+domain_name: corp.local
+domain_netbios: CORP
+dc_hostname: DC01
+dc_ip: 192.168.40.10
+
+# Directory Services Restore Mode password (only needed for lab rebuilds)
+safe_mode_password: 'DirSafe#2025'
+
+# Built-in Administrator - fixed so its NTLM hash is a known constant:
+# NTLM('LabAdmin#2025') = DF3B6C24A2E0D168C52865F45FCA9C58
+admin_password: 'LabAdmin#2025'
+
+# Low-privileged account handed to the students in the training
+intern_password: 'Password123'
+
+# Kerberoast target - weak password, crackable with rockyou (hashcat -m 13100)
+sqlservice_password: 'password1'
+sqlservice_spn: 'MSSQLSvc/DC01.corp.local:1433'
+
+# Backup account - students reset this password via GenericAll (bloodyAD)
+svc_backup_password: 'Backup1nt!'
+
+# Flags (overridden by APG variables from the platform)
+member_flag: 'CHANGE_ME'
+privesc_flag: 'CHANGE_ME'
+domain_flag: 'CHANGE_ME'

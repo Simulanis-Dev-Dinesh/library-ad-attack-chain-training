@@ -1,0 +1,13 @@
+---
+dc_ip: 192.168.40.10
+domain_name: corp.local
+domain_netbios: CORP
+member_hostname: WS01
+
+# Account used for the domain join (low-privileged, can join up to 10 machines)
+join_user: intern
+join_password: 'Password123'
+
+# Flags (overridden by APG variables from the platform)
+member_flag: 'CHANGE_ME'
+privesc_flag: 'CHANGE_ME'
