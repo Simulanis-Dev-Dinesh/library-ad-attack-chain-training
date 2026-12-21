@@ -12,13 +12,13 @@ hosts:
     base_box:
       image: windows-server-2025
       mgmt_user: windows
-    flavor: standard.medium
+    flavor: standard.small
 
   - name: member
     base_box:
       image: windows-10
       mgmt_user: windows
-    flavor: standard.medium
+    flavor: standard.small
 
 routers:
   - name: router
