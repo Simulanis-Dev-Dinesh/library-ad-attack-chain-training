@@ -8,6 +8,50 @@
       - wazuh_agent_protocol == "tcp"
     fail_msg: "Invalid Wazuh manager address or agent name."
 
+# Some base images (e.g. debian-12-x86_64) do not ship the agent. Install the
+# exact manager-compatible version from the official Wazuh repository.
+- name: Probe for an installed Wazuh agent
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - "-f=${Version}"
+      - wazuh-agent
+  register: wazuh_package_probe
+  failed_when: false
+  changed_when: false
+
+- name: Install the Wazuh agent from the official repository
+  when: wazuh_package_probe.rc != 0
+  block:
+    - name: Install repository prerequisites
+      ansible.builtin.apt:
+        name:
+          - curl
+          - ca-certificates
+        update_cache: true
+        state: present
+
+    - name: Download the Wazuh repository signing key
+      ansible.builtin.get_url:
+        url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+        dest: /usr/share/keyrings/wazuh.asc
+        mode: "0644"
+
+    - name: Add the Wazuh apt repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/wazuh.list
+        content: "deb [signed-by=/usr/share/keyrings/wazuh.asc] https://packages.wazuh.com/4.x/apt/ stable main\n"
+        mode: "0644"
+
+    - name: Install Wazuh agent 4.14.9-1 pointing at the manager
+      ansible.builtin.apt:
+        name: wazuh-agent=4.14.9-1
+        update_cache: true
+        state: present
+      environment:
+        WAZUH_MANAGER: "{{ wazuh_manager_address }}"
+
 - name: Verify the baked Wazuh agent package
   ansible.builtin.command:
     argv:
