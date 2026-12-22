@@ -28,10 +28,10 @@ techniques at networks you do not own or have written permission to test.
 
 | Host | Role | Image | Flavor | IP |
 |------|------|-------|--------|----|
-| `attacker` | Attack workstation | `kali` | standard.small | 192.168.50.23 |
-| `dc` | Domain controller **DC01.corp.local** | `windows-server-2025` | standard.medium | 192.168.40.10 |
-| `member` | Workstation **WS01.corp.local** | `windows-10` | standard.medium | 192.168.40.20 |
-| `router` | Router | `debian-12-x86_64` | standard.small | — |
+| `attacker` | Attack workstation | `Kali-Linux-RedTeam-Workstation-v1.0` | `mcte.webdashboard` | 192.168.50.23 |
+| `dc` | Domain controller **DC01.corp.local** | `Windows-DomainController` | `mcte.domain-controller` | 192.168.40.10 |
+| `member` | Workstation **WS01.corp.local** | `Windows-User-Workstation` | `crczp.medium` | 192.168.40.20 |
+| `router` | Router | `debian-12-x86_64` | `standard.small` | — |
 
 Networks: `corp-switch` (192.168.40.0/24, not directly accessible by the user —
 everything is done from Kali) and `attacker-switch` (192.168.50.0/24).
@@ -74,16 +74,18 @@ randomized per sandbox by the platform and placed by provisioning
 
 ### Assumptions / things to verify on your deployment
 
-- **Windows images**: the topology uses `windows-server-2025` and `windows-10`
-  (mgmt user `windows`). Check the exact image names registered in your
-  OpenStack (`openstack image list`) and adjust `topology.yml` if needed.
+- **Windows management**: the topology uses `Windows-DomainController`
+  (`mgmt_user: Administrator`) and `Windows-User-Workstation`
+  (`mgmt_user: labadmin`). Both set `mgmt_protocol: WINRM`; omitting this
+  setting defaults those hosts to SSH, which is incompatible with the Windows
+  images used here.
 - **Windows provisioning**: the AD roles use `ansible.windows` modules over
-  WinRM. Your sandbox provisioning must support WinRM connection for Windows
-  hosts (the platform injects management credentials for `mgmt_user: windows`).
-  If your deployment cannot reach Windows hosts over WinRM, convert the roles
-  to cloudbase-init scripts instead.
-- **Flavors**: AD DS + a Windows 10 workstation need more than `standard.small`;
-  `standard.medium` is used here. Adjust to your flavor names.
+  WinRM. Confirm both images support the platform's WinRM management
+  credentials; if they do not, use compatible Windows images or convert the
+  roles to cloudbase-init scripts.
+- **Flavors**: AD DS uses `mcte.domain-controller`, the Windows workstation uses
+  `crczp.medium`, and the attacker uses `mcte.webdashboard`. Adjust these names
+  to the flavors available in your deployment.
 - **WAN**: a `wan` section is declared (like `library-junior-hacker`) so the
   attacker can `pip install` during training. Remove it for a fully offline lab.
 - **MITRE keys**: sub-technique keys (e.g. `TA0006.T1558.003`) are used; if the
