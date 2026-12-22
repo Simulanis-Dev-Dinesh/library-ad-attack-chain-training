@@ -1,0 +1,133 @@
+---
+- name: Validate required Wazuh settings
+  ansible.builtin.assert:
+    that:
+      - wazuh_manager_address is match('^[0-9.]+$')
+      - wazuh_agent_name is match('^[a-zA-Z0-9_.-]+$')
+      - wazuh_agent_name | length <= 128
+      - wazuh_agent_protocol == "tcp"
+    fail_msg: "Invalid Wazuh manager address or agent name."
+
+- name: Check whether Wazuh agent is already installed
+  ansible.windows.win_stat:
+    path: "{{ wazuh_agent_dir }}"
+  register: wazuh_agent_directory
+
+- name: Confirm Wazuh agent is baked into the Windows image
+  ansible.builtin.assert:
+    that:
+      - wazuh_agent_directory.stat.exists
+    fail_msg: "The Windows image must contain the Wazuh agent."
+
+- name: Verify Wazuh configuration and registration utility
+  ansible.windows.win_stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ wazuh_config_file }}"
+    - "{{ wazuh_agent_auth_binary }}"
+  register: wazuh_agent_files
+
+- name: Confirm Wazuh agent files are installed
+  ansible.builtin.assert:
+    that:
+      - wazuh_agent_files.results[0].stat.exists
+      - wazuh_agent_files.results[1].stat.exists
+
+- name: Check existing Wazuh registration key
+  ansible.windows.win_stat:
+    path: "{{ wazuh_client_keys_file }}"
+  register: wazuh_keys
+
+- name: Determine whether Wazuh enrollment is required
+  ansible.builtin.set_fact:
+    wazuh_registration_required: >-
+      {{ not wazuh_keys.stat.exists or
+         (wazuh_keys.stat.size | default(0) | int == 0) }}
+
+- name: Configure Wazuh manager settings
+  ansible.windows.win_shell: |
+    $ErrorActionPreference = 'Stop'
+    $cfg = '{{ wazuh_config_file }}'
+    [xml]$xml = Get-Content -Path $cfg -Raw
+    $server = $xml.SelectSingleNode('/ossec_config/client/server')
+    if ($null -eq $server) { throw 'Expected Wazuh client/server configuration.' }
+
+    $values = @{
+      address = '{{ wazuh_manager_address }}'
+      port = '{{ wazuh_manager_port }}'
+      protocol = '{{ wazuh_agent_protocol }}'
+    }
+    $changed = $false
+    foreach ($key in $values.Keys) {
+      $node = $server.SelectSingleNode($key)
+      if ($null -eq $node) {
+        $node = $xml.CreateElement($key)
+        [void]$server.AppendChild($node)
+        $changed = $true
+      }
+      if ($node.InnerText -ne [string]$values[$key]) {
+        $node.InnerText = [string]$values[$key]
+        $changed = $true
+      }
+    }
+
+    $agentName = $xml.SelectSingleNode('/ossec_config/client/agent_name')
+    if ($null -ne $agentName) {
+      [void]$agentName.ParentNode.RemoveChild($agentName)
+      $changed = $true
+    }
+
+    if ($changed) {
+      $xml.Save($cfg)
+      Write-Output 'changed'
+    } else {
+      Write-Output 'unchanged'
+    }
+  register: wazuh_config_update
+  changed_when: wazuh_config_update.stdout == 'changed'
+
+- name: Stop Wazuh before initial enrollment
+  ansible.windows.win_service:
+    name: "{{ wazuh_agent_service }}"
+    state: stopped
+    start_mode: manual
+  when: wazuh_registration_required | bool
+
+- name: Enroll Wazuh agent
+  ansible.windows.win_shell: |
+    $ErrorActionPreference = 'Stop'
+    $auth = '{{ wazuh_agent_auth_binary }}'
+    & $auth -m '{{ wazuh_manager_address }}' -p '{{ wazuh_registration_port }}' -A '{{ wazuh_agent_name }}'
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  when: wazuh_registration_required | bool
+
+- name: Verify Wazuh registration key
+  ansible.windows.win_stat:
+    path: "{{ wazuh_client_keys_file }}"
+  register: wazuh_registered_keys
+
+- name: Confirm successful Wazuh enrollment
+  ansible.builtin.assert:
+    that:
+      - wazuh_registered_keys.stat.exists
+      - wazuh_registered_keys.stat.size | default(0) | int > 0
+    fail_msg: "Wazuh enrollment did not create a registration key."
+
+- name: Enable and start Wazuh agent
+  ansible.windows.win_service:
+    name: "{{ wazuh_agent_service }}"
+    start_mode: auto
+    state: started
+
+- name: Restart Wazuh agent after configuration changes
+  ansible.windows.win_service:
+    name: "{{ wazuh_agent_service }}"
+    state: restarted
+  when: wazuh_config_update.changed
+
+- name: Display Wazuh agent summary
+  ansible.builtin.debug:
+    msg:
+      - "Agent: {{ wazuh_agent_name }}"
+      - "Manager: {{ wazuh_manager_address }}"
+      - "Enrollment key present: yes"

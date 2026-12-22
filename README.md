@@ -65,6 +65,19 @@ randomized per sandbox by the platform and placed by provisioning
         └── attacker-tools/ # Kali: netexec, hashcat, impacket, pywerview, bloodyAD, wordlists
 ```
 
+## Wazuh monitoring
+
+Provisioning enrolls `dc`, `member`, `attacker`, and `router` as uniquely named
+Wazuh agents. All four images must have the manager-compatible Wazuh agent
+pre-installed; provisioning validates the Linux package and required agent
+files before enrollment.
+
+The sandbox management router forwards only TCP 1514 (agent events) and 1515
+(agent enrollment) to the configured manager address. Enrollment follows the
+manager's current no-password authd configuration, so keep this path restricted
+to the isolated training network. Agent names include the sandbox ID; the
+manager may retain disconnected records after a sandbox is removed.
+
 ## Deploying
 
 1. Upload `topology.yml`, `training.json` and `variables.yml` following the

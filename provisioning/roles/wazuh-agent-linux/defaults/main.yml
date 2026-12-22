@@ -1,0 +1,13 @@
+---
+wazuh_manager_address: ""
+wazuh_manager_port: 1514
+wazuh_registration_port: 1515
+wazuh_agent_protocol: tcp
+wazuh_agent_name: "{{ inventory_hostname }}-{{ global_sandbox_id | default('local') }}"
+wazuh_config_file: /var/ossec/etc/ossec.conf
+wazuh_client_keys_file: /var/ossec/etc/client.keys
+wazuh_agent_auth_binary: /var/ossec/bin/agent-auth
+wazuh_agentd_binary: /var/ossec/bin/wazuh-agentd
+wazuh_agent_service: wazuh-agent
+wazuh_registration_timeout: 60
+wazuh_connection_timeout: 20

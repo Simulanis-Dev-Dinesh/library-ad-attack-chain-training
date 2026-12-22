@@ -19,7 +19,7 @@
       }
 
 - name: Rename workstation
-  ansible.windows.win_computername:
+  ansible.windows.win_hostname:
     name: '{{ member_hostname }}'
   register: member_rename
 
@@ -29,12 +29,12 @@
   when: member_rename.changed
 
 - name: Join the domain
-  ansible.windows.win_domain_membership:
+  microsoft.ad.membership:
     dns_domain_name: '{{ domain_name }}'
     domain_admin_user: '{{ domain_netbios }}\{{ join_user }}'
     domain_admin_password: '{{ join_password }}'
     state: domain
-    workgroup: WORKGROUP
+    reboot: false
   register: domain_join
 
 - name: Reboot after domain join

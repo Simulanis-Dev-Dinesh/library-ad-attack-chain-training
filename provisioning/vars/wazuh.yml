@@ -1,0 +1,6 @@
+---
+wazuh_manager_address: "10.10.1.17"
+wazuh_manager_port: 1514
+wazuh_registration_port: 1515
+wazuh_agent_protocol: tcp
+wazuh_agent_name: "{{ inventory_hostname }}-{{ global_sandbox_id | default('local') }}"

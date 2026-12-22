@@ -7,14 +7,87 @@
 # Flags (member_flag, privesc_flag, domain_flag) are APG variables
 # injected by the platform at sandbox creation time (see variables.yml).
 
+- name: Configure restricted Wazuh network connectivity
+  hosts: man
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars/wazuh.yml
+  vars:
+    wazuh_allowed_ports:
+      - "1514"
+      - "1515"
+    sandbox_ingress_interface: ens5
+  tasks:
+    - name: Identify outgoing interface towards Wazuh Manager
+      ansible.builtin.command:
+        cmd: "ip -4 route get {{ wazuh_manager_address }}"
+      register: wazuh_route
+      changed_when: false
+
+    - name: Identify Wazuh outgoing interface
+      ansible.builtin.set_fact:
+        wazuh_out_interface: "{{ wazuh_route.stdout | regex_search('(?<=dev )[^ ]+') }}"
+
+    - name: Validate Wazuh routing interfaces
+      ansible.builtin.assert:
+        that:
+          - wazuh_out_interface | default('') | length > 0
+          - sandbox_ingress_interface in ansible_interfaces
+          - wazuh_out_interface in ansible_interfaces
+          - sandbox_ingress_interface != wazuh_out_interface
+          - ansible_facts.default_ipv4.interface == wazuh_out_interface
+        fail_msg: "The sandbox management router cannot route to Wazuh as expected."
+
+    - name: Allow sandbox agents to reach Wazuh
+      ansible.builtin.iptables:
+        table: filter
+        chain: FORWARD
+        action: insert
+        rule_num: 1
+        in_interface: "{{ sandbox_ingress_interface }}"
+        out_interface: "{{ wazuh_out_interface }}"
+        destination: "{{ wazuh_manager_address }}/32"
+        protocol: tcp
+        destination_port: "{{ item }}"
+        ctstate:
+          - NEW
+          - ESTABLISHED
+        jump: ACCEPT
+        comment: "AD training restricted Wazuh connectivity"
+        state: present
+      loop: "{{ wazuh_allowed_ports }}"
+
+    - name: Allow established Wazuh responses to sandbox agents
+      ansible.builtin.iptables:
+        table: filter
+        chain: FORWARD
+        action: insert
+        rule_num: 1
+        in_interface: "{{ wazuh_out_interface }}"
+        out_interface: "{{ sandbox_ingress_interface }}"
+        source: "{{ wazuh_manager_address }}/32"
+        protocol: tcp
+        source_port: "{{ item }}"
+        ctstate:
+          - ESTABLISHED
+        jump: ACCEPT
+        comment: "AD training Wazuh response traffic"
+        state: present
+      loop: "{{ wazuh_allowed_ports }}"
+
 - name: Set up domain controller
   hosts: dc
+  vars_files:
+    - vars/wazuh.yml
   roles:
     - role: ad-dc
       domain_flag: "{{ domain_flag }}"
 
 - name: Set up member workstation
   hosts: member
+  vars_files:
+    - vars/wazuh.yml
   roles:
     - role: ad-member
       member_flag: "{{ member_flag }}"
@@ -25,3 +98,20 @@
   become: true
   roles:
     - role: attacker-tools
+
+- name: Register Linux hosts with Wazuh
+  hosts: attacker:routers
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars/wazuh.yml
+  roles:
+    - role: wazuh-agent-linux
+
+- name: Register Windows hosts with Wazuh
+  hosts: dc:member
+  gather_facts: true
+  vars_files:
+    - vars/wazuh.yml
+  roles:
+    - role: wazuh-agent-windows

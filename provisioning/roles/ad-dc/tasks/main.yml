@@ -18,7 +18,7 @@
     dc_promoted: '{{ (domain_check.output | default([]) | join("") | trim | length) > 0 }}'
 
 - name: Rename domain controller
-  ansible.windows.win_computername:
+  ansible.windows.win_hostname:
     name: '{{ dc_hostname }}'
   register: dc_rename
   when: not dc_promoted
