@@ -7,17 +7,29 @@
       - netexec
       - hashcat
       - python3-pip
+      - python3-venv
       - smbclient
     update_cache: true
     state: present
 
-- name: Install Python AD tooling (impacket, pywerview, bloodyAD)
+# impacket and pywerview ship with Kali (apt). bloodyAD pins its own
+# cryptography version, so it goes into an isolated virtualenv instead of
+# the Debian-managed system site-packages.
+- name: Install bloodyAD into an isolated virtualenv
   ansible.builtin.command:
-    cmd: >-
-      pip3 install --break-system-packages
-      impacket pywerview bloodyAD
-  register: pip_install
-  changed_when: pip_install.rc == 0
+    cmd: /usr/bin/python3 -m venv /opt/bloodyad-venv
+    creates: /opt/bloodyad-venv/bin/pip
+
+- name: Install bloodyAD package
+  ansible.builtin.command:
+    cmd: /opt/bloodyad-venv/bin/pip install bloodyAD
+    creates: /opt/bloodyad-venv/bin/bloodyAD
+
+- name: Expose bloodyAD on the PATH
+  ansible.builtin.file:
+    src: /opt/bloodyad-venv/bin/bloodyAD
+    dest: /usr/local/bin/bloodyAD
+    state: link
 
 - name: Ensure rockyou wordlist is extracted
   ansible.builtin.shell: |
