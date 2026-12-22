@@ -16,7 +16,7 @@ hosts:
 
   - name: member
     base_box:
-      image: Windows-User-Workstation
+      image: Windows-User-Workstation-SSH
       mgmt_user: labadmin
     flavor: crczp.medium
 
