@@ -2,6 +2,12 @@
 # Provisions WS01.corp.local: joins the domain and plants the
 # local privilege escalation misconfiguration plus the two flags.
 
+- name: Disable sleep and hibernate (idle lab workstation must stay powered on)
+  ansible.windows.win_shell: |
+    foreach ($o in 'standby-timeout-ac','standby-timeout-dc','hibernate-timeout-ac','hibernate-timeout-dc','monitor-timeout-ac','monitor-timeout-dc') { powercfg /change $o 0 }
+    powercfg /hibernate off
+  changed_when: false
+
 - name: Wait for the domain controller to become reachable
   ansible.windows.win_wait_for:
     host: '{{ dc_ip }}'
