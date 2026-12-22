@@ -3,7 +3,7 @@
 # local privilege escalation misconfiguration plus the two flags.
 
 - name: Wait for the domain controller to become reachable
-  ansible.builtin.wait_for:
+  ansible.windows.win_wait_for:
     host: '{{ dc_ip }}'
     port: 53
     timeout: 600
