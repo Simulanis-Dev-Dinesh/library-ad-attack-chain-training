@@ -87,6 +87,7 @@
 
 - name: Set up member workstation
   hosts: member
+  gather_facts: false
   vars_files:
     - vars/wazuh.yml
   roles:

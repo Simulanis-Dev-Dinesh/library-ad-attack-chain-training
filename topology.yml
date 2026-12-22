@@ -18,7 +18,6 @@ hosts:
     base_box:
       image: Windows-User-Workstation
       mgmt_user: labadmin
-      mgmt_protocol: WINRM
     flavor: crczp.medium
 
 routers:
