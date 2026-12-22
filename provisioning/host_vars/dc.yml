@@ -1,0 +1,5 @@
+---
+# The Windows-DomainController image is managed over SSH (OpenSSH + the
+# platform management key), the same way as windows-domain-controller-testing.
+# Fact gathering is disabled in playbook.yml for this host.
+ansible_shell_type: powershell

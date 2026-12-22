@@ -78,6 +78,7 @@
 
 - name: Set up domain controller
   hosts: dc
+  gather_facts: false
   vars_files:
     - vars/wazuh.yml
   roles:
@@ -110,7 +111,7 @@
 
 - name: Register Windows hosts with Wazuh
   hosts: dc:member
-  gather_facts: true
+  gather_facts: false
   vars_files:
     - vars/wazuh.yml
   roles:

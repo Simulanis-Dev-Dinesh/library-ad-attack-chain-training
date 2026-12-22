@@ -18,18 +18,11 @@
         Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses '{{ dc_ip }}'
       }
 
-- name: Rename workstation
-  ansible.windows.win_hostname:
-    name: '{{ member_hostname }}'
-  register: member_rename
-
-- name: Reboot after rename
-  ansible.windows.win_reboot:
-    reboot_timeout: 600
-  when: member_rename.changed
-
-- name: Join the domain
+# Rename and join in a single step so only one reboot is needed
+# (previously: rename + reboot, then join + reboot).
+- name: Rename workstation and join the domain
   microsoft.ad.membership:
+    hostname: '{{ member_hostname }}'
     dns_domain_name: '{{ domain_name }}'
     domain_admin_user: '{{ domain_netbios }}\{{ join_user }}'
     domain_admin_password: '{{ join_password }}'

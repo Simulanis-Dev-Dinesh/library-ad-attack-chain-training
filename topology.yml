@@ -12,7 +12,6 @@ hosts:
     base_box:
       image: Windows-DomainController
       mgmt_user: Administrator
-      mgmt_protocol: WINRM
     flavor: mcte.domain-controller
 
   - name: member
