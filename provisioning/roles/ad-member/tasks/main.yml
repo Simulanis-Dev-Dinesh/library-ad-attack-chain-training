@@ -11,12 +11,11 @@
 - name: Point workstation DNS at the domain controller
   ansible.windows.win_powershell:
     script: |
-      $adapter = Get-DnsClientServerAddress -AddressFamily IPv4 |
-        Where-Object { $_.InterfaceAlias -notlike '*Loopback*' } |
+      $adapter = Get-NetIPAddress -AddressFamily IPv4 |
+        Where-Object { $_.IPAddress -like '192.168.40.*' } |
         Select-Object -First 1
-      if ($adapter) {
-        Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses '{{ dc_ip }}'
-      }
+      if (-not $adapter) { throw 'Corporate-network adapter (192.168.40.0/24) not found.' }
+      Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses '{{ dc_ip }}'
 
 # Rename and join in a single step so only one reboot is needed
 # (previously: rename + reboot, then join + reboot).
