@@ -8,6 +8,18 @@
     powercfg /hibernate off
   changed_when: false
 
+- name: Answer ping (the training instructions verify connectivity with it)
+  community.windows.win_firewall_rule:
+    name: Lab ICMPv4 echo
+    direction: in
+    action: allow
+    protocol: icmpv4
+    icmp_type_code:
+      - '8:*'
+    profiles: [domain, private, public]
+    state: present
+    enabled: true
+
 - name: Wait for the domain controller to become reachable
   ansible.windows.win_wait_for:
     host: '{{ dc_ip }}'

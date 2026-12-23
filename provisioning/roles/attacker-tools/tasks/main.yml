@@ -64,3 +64,24 @@
   loop:
     - '192.168.40.10 dc01.corp.local dc01'
     - '192.168.40.20 ws01.corp.local ws01'
+
+# The training instructions log in as kali/kali, both on the web console and
+# over SSH. The base image ships with the password locked and password SSH off.
+- name: Set the documented lab password for kali
+  ansible.builtin.user:
+    name: kali
+    password: "{{ 'kali' | password_hash('sha512', 'crczplab') }}"
+    password_lock: false
+
+- name: Allow password logins over SSH
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-lab-password.conf
+    content: "PasswordAuthentication yes\n"
+    mode: '0644'
+  register: ssh_password_conf
+
+- name: Reload SSH
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded
+  when: ssh_password_conf.changed
