@@ -144,8 +144,9 @@
     script: |
       $ErrorActionPreference = 'Stop'
       Import-Module ActiveDirectory
-      $target = Get-ADUser 'svc_backup'
-      $trusteeSid = (Get-ADUser 'sqlservice').ObjectSid
+      $target = Get-ADUser -Identity 'svc_backup'
+      $trusteeSid = (Get-ADUser -Identity 'sqlservice').SID
+      if (-not $trusteeSid) { throw 'sqlservice SID is missing.' }
       $path = "AD:\$($target.DistinguishedName)"
       $acl = Get-Acl $path
       $alreadyGranted = $false
@@ -168,7 +169,8 @@
       $ErrorActionPreference = 'Stop'
       Import-Module ActiveDirectory
       $domain = Get-ADDomain
-      $sid = (Get-ADUser 'svc_backup').ObjectSid
+      $sid = (Get-ADUser -Identity 'svc_backup').SID
+      if (-not $sid) { throw 'svc_backup SID is missing.' }
       $path = "AD:\$($domain.DistinguishedName)"
       $acl = Get-Acl $path
       # DS-Replication-Get-Changes and DS-Replication-Get-Changes-All
