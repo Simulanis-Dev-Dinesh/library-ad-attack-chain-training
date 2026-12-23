@@ -74,6 +74,7 @@
 - name: Ensure the DC uses itself as its DNS server
   ansible.windows.win_powershell:
     script: |
+      $ErrorActionPreference = 'Stop'
       $adapter = Get-NetIPAddress -AddressFamily IPv4 |
         Where-Object { $_.IPAddress -like '192.168.40.*' } |
         Select-Object -First 1
@@ -83,8 +84,14 @@
 - name: Configure lab domain objects (OUs, users, SPN, Administrator password)
   ansible.windows.win_powershell:
     script: |
+      $ErrorActionPreference = 'Stop'
       Import-Module ActiveDirectory
       $domain = Get-ADDomain
+
+      # The training needs weak passwords (sqlservice / password1 must be crackable),
+      # which the default domain policy would reject.
+      Set-ADDefaultDomainPasswordPolicy -Identity $domain.DNSRoot `
+        -ComplexityEnabled $false -MinPasswordLength 4
 
       foreach ($ouName in @('Staff', 'Services')) {
         if (-not (Get-ADOrganizationalUnit -Filter "Name -eq '$ouName'" -ErrorAction SilentlyContinue)) {
@@ -99,25 +106,43 @@
       )
       foreach ($account in $accounts) {
         $path = "OU=$($account.OU),$($domain.DistinguishedName)"
-        if (-not (Get-ADUser -Filter "sAMAccountName -eq '$($account.Name)'" -ErrorAction SilentlyContinue)) {
+        $password = ConvertTo-SecureString $account.Password -AsPlainText -Force
+        if (-not (Get-ADUser -Filter "sAMAccountName -eq '$($account.Name)'")) {
           New-ADUser -Name $account.Name -SamAccountName $account.Name `
             -UserPrincipalName "$($account.Name)@$($domain.DNSRoot)" `
-            -AccountPassword (ConvertTo-SecureString $account.Password -AsPlainText -Force) `
+            -AccountPassword $password `
             -Path $path -Enabled $true -PasswordNeverExpires $true `
             -Description $account.Description
+        } else {
+          # Repairs accounts left disabled by an earlier run that hit the password policy
+          Set-ADAccountPassword -Identity $account.Name -Reset -NewPassword $password
+          Enable-ADAccount -Identity $account.Name
         }
       }
 
       # SPN registration is what makes sqlservice Kerberoastable
-      Set-ADUser -Identity 'sqlservice' -ServicePrincipalName '{{ sqlservice_spn }}'
+      Set-ADUser -Identity 'sqlservice' -ServicePrincipalNames @{ Replace = '{{ sqlservice_spn }}' }
 
       # Fixed Administrator password so the DCSync answer is deterministic
-      $admin = [ADSI]"WinNT://./Administrator"
-      $admin.PasswordSet('{{ admin_password }}')
+      Set-ADAccountPassword -Identity 'Administrator' -Reset `
+        -NewPassword (ConvertTo-SecureString '{{ admin_password }}' -AsPlainText -Force)
+
+- name: Verify the Kerberoast target is usable
+  ansible.windows.win_powershell:
+    script: |
+      $ErrorActionPreference = 'Stop'
+      Import-Module ActiveDirectory
+      $user = Get-ADUser 'sqlservice' -Properties servicePrincipalName
+      if (-not $user.Enabled) { throw 'sqlservice is disabled.' }
+      if (@($user.servicePrincipalName) -notcontains '{{ sqlservice_spn }}') {
+        throw 'sqlservice is missing SPN {{ sqlservice_spn }}.'
+      }
+  changed_when: false
 
 - name: Grant sqlservice GenericAll over svc_backup
   ansible.windows.win_powershell:
     script: |
+      $ErrorActionPreference = 'Stop'
       Import-Module ActiveDirectory
       $target = Get-ADUser 'svc_backup'
       $trusteeSid = (Get-ADUser 'sqlservice').ObjectSid
@@ -140,6 +165,7 @@
 - name: Grant replication (DCSync) rights to svc_backup
   ansible.windows.win_powershell:
     script: |
+      $ErrorActionPreference = 'Stop'
       Import-Module ActiveDirectory
       $domain = Get-ADDomain
       $sid = (Get-ADUser 'svc_backup').ObjectSid

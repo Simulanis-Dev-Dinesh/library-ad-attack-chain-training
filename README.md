@@ -88,14 +88,13 @@ manager may retain disconnected records after a sandbox is removed.
 ### Assumptions / things to verify on your deployment
 
 - **Windows management**: the topology uses `Windows-DomainController`
-  (`mgmt_user: Administrator`) and `Windows-User-Workstation`
-  (`mgmt_user: labadmin`). Both set `mgmt_protocol: WINRM`; omitting this
-  setting defaults those hosts to SSH, which is incompatible with the Windows
-  images used here.
-- **Windows provisioning**: the AD roles use `ansible.windows` modules over
-  WinRM. Confirm both images support the platform's WinRM management
-  credentials; if they do not, use compatible Windows images or convert the
-  roles to cloudbase-init scripts.
+  (`mgmt_user: Administrator`) and `Windows-User-Workstation-SSH3`
+  (`mgmt_user: labadmin`). Both are managed over SSH (the platform default).
+  Do not point `member` at the older `Windows-User-Workstation` image: it has
+  no inbound TCP/22 firewall rule, so the platform reboot after rename times out.
+- **Windows provisioning**: the AD roles use `ansible.windows` over SSH.
+  Students later use WinRM (port 5985) from the attacker to WS01; the member
+  role enables that listener and opens the firewall.
 - **Flavors**: AD DS uses `mcte.domain-controller`, the Windows workstation uses
   `crczp.medium`, and the attacker uses `mcte.webdashboard`. Adjust these names
   to the flavors available in your deployment.

@@ -1,4 +1,4 @@
 ---
-# Windows-User-Workstation is managed over SSH (platform default), same as
-# the Windows-User-Workstation sandbox definition. No fact gathering.
+# Windows-User-Workstation-SSH3 is managed over SSH (platform default).
+# No fact gathering.
 ansible_shell_type: powershell

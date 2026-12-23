@@ -29,6 +29,7 @@
 - name: Point workstation DNS at the domain controller
   ansible.windows.win_powershell:
     script: |
+      $ErrorActionPreference = 'Stop'
       $adapter = Get-NetIPAddress -AddressFamily IPv4 |
         Where-Object { $_.IPAddress -like '192.168.40.*' } |
         Select-Object -First 1
@@ -66,12 +67,39 @@
   retries: 3
   delay: 20
 
-- name: Allow sqlservice to administer the workstation
+# sqlservice must stay a non-admin here, otherwise the privesc level is trivial.
+- name: Allow sqlservice to log on over WinRM
   ansible.windows.win_group_membership:
-    name: Administrators
+    name: Remote Management Users
     members:
       - '{{ domain_netbios }}\sqlservice'
     state: present
+
+- name: Enable WinRM over HTTP (evil-winrm / netexec in the lateral movement level)
+  ansible.windows.win_powershell:
+    script: |
+      $ErrorActionPreference = 'Stop'
+      $listener = Get-ChildItem WSMan:\localhost\Listener -ErrorAction SilentlyContinue |
+        Where-Object { $_.Keys -contains 'Transport=HTTP' }
+      if ((Get-Service WinRM).Status -ne 'Running' -or -not $listener) {
+        Enable-PSRemoting -SkipNetworkProfileCheck -Force | Out-Null
+        $Ansible.Changed = $true
+      } else {
+        $Ansible.Changed = $false
+      }
+      Set-Service WinRM -StartupType Automatic
+
+# Enable-PSRemoting only opens 5985 to the local subnet; the attacker is on 192.168.50.0/24.
+- name: Allow WinRM from the attacker network
+  community.windows.win_firewall_rule:
+    name: Lab WinRM HTTP
+    localport: 5985
+    protocol: tcp
+    direction: in
+    action: allow
+    profiles: [domain, private, public]
+    state: present
+    enabled: true
 
 # --- Local privilege escalation misconfiguration ---
 # Service "LabSync" runs as SYSTEM with an unquoted binary path inside a
@@ -109,8 +137,24 @@
   register: lab_sync_create
   failed_when:
     - lab_sync_create.rc != 0
-    - lab_sync_create.stderr is not search('1073')
+    - (lab_sync_create.stdout + lab_sync_create.stderr) is not search('1073')
   changed_when: lab_sync_create.rc == 0
+
+# Authenticated users may start, stop and reconfigure LabSync, so a non-admin
+# can trigger the unquoted path or repoint binPath (both level 5 solutions).
+- name: Let authenticated users control the LabSync service
+  ansible.windows.win_powershell:
+    script: |
+      $ErrorActionPreference = 'Stop'
+      $sddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRRC;;;AU)'
+      $current = (& sc.exe sdshow LabSync | Where-Object { $_ -match '^D:' }) -join ''
+      if ($current -ne $sddl) {
+        & sc.exe sdset LabSync $sddl | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "sc.exe sdset failed with exit code $LASTEXITCODE" }
+        $Ansible.Changed = $true
+      } else {
+        $Ansible.Changed = $false
+      }
 
 # --- Flags ---
 
