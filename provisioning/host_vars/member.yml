@@ -1,4 +1,4 @@
 ---
-# Windows-User-Workstation-SSH3 is managed over SSH (platform default).
+# Windows-User-Workstation-SSH4 is managed over SSH (platform default).
 # No fact gathering.
 ansible_shell_type: powershell

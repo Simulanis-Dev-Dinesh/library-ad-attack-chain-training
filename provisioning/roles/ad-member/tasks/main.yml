@@ -8,6 +8,19 @@
     powercfg /hibernate off
   changed_when: false
 
+- name: Disable Windows Update (an update after provisioning leaves the workstation hung on the update screen)
+  ansible.windows.win_shell: |
+    $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+    New-Item -Path "$wu\AU" -Force | Out-Null
+    Set-ItemProperty -Path "$wu\AU" -Name NoAutoUpdate -Value 1 -Type DWord
+    Set-ItemProperty -Path "$wu\AU" -Name AUOptions -Value 1 -Type DWord
+    Set-ItemProperty -Path $wu -Name DoNotConnectToWindowsUpdateInternetLocations -Value 1 -Type DWord
+    foreach ($s in 'wuauserv','UsoSvc') {
+      Stop-Service -Name $s -Force -ErrorAction SilentlyContinue
+      Set-Service -Name $s -StartupType Disabled -ErrorAction SilentlyContinue
+    }
+  changed_when: false
+
 - name: Answer ping (the training instructions verify connectivity with it)
   community.windows.win_firewall_rule:
     name: Lab ICMPv4 echo

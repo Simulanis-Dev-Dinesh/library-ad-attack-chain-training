@@ -30,7 +30,7 @@ techniques at networks you do not own or have written permission to test.
 |------|------|-------|--------|----|
 | `attacker` | Attack workstation | `Kali-Linux-RedTeam-Workstation-v1.0` | `mcte.webdashboard` | 192.168.50.23 |
 | `dc` | Domain controller **DC01.corp.local** | `Windows-DomainController` | `mcte.domain-controller` | 192.168.40.10 |
-| `member` | Workstation **WS01.corp.local** | `Windows-User-Workstation` | `crczp.medium` | 192.168.40.20 |
+| `member` | Workstation **WS01.corp.local** | `Windows-User-Workstation-SSH4` | `crczp.medium` | 192.168.40.20 |
 | `router` | Router | `debian-12-x86_64` | `standard.small` | — |
 
 Networks: `corp-switch` (192.168.40.0/24, not directly accessible by the user —
@@ -88,10 +88,12 @@ manager may retain disconnected records after a sandbox is removed.
 ### Assumptions / things to verify on your deployment
 
 - **Windows management**: the topology uses `Windows-DomainController`
-  (`mgmt_user: Administrator`) and `Windows-User-Workstation-SSH3`
+  (`mgmt_user: Administrator`) and `Windows-User-Workstation-SSH4`
   (`mgmt_user: labadmin`). Both are managed over SSH (the platform default).
   Do not point `member` at the older `Windows-User-Workstation` image: it has
   no inbound TCP/22 firewall rule, so the platform reboot after rename times out.
+  Older `-SSH*` images still have Windows Update enabled and can hang on the
+  update screen after provisioning; `-SSH4` has it disabled.
 - **Windows provisioning**: the AD roles use `ansible.windows` over SSH.
   Students later use WinRM (port 5985) from the attacker to WS01; the member
   role enables that listener and opens the firewall.
