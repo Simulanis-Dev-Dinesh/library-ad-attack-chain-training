@@ -176,6 +176,16 @@
     dest: C:\Users\Public\member_flag.txt
     content: '{{ member_flag }}'
 
+# C:\Users\Public only grants INTERACTIVE/SERVICE/BATCH logons, not NETWORK.
+# sqlservice reads the flag over WinRM (a network logon), so grant it explicitly.
+- name: Allow authenticated users to read the member flag over the network
+  ansible.windows.win_acl:
+    path: C:\Users\Public\member_flag.txt
+    user: Authenticated Users
+    rights: Read
+    type: allow
+    state: present
+
 - name: Place privesc flag
   ansible.windows.win_copy:
     dest: C:\ProgramData\privesc_flag.txt

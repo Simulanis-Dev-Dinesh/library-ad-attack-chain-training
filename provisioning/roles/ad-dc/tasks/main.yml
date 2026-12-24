@@ -123,6 +123,11 @@
       # SPN registration is what makes sqlservice Kerberoastable
       Set-ADUser -Identity 'sqlservice' -ServicePrincipalNames @{ Replace = '{{ sqlservice_spn }}' }
 
+      # Windows Server 2025 KDCs no longer issue RC4 service tickets, so pin
+      # sqlservice to AES. The Kerberoast ticket then comes back as etype 18
+      # (hashcat mode 19700) instead of the classic RC4 etype 23 / mode 13100.
+      Set-ADUser -Identity 'sqlservice' -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+
       # Fixed Administrator password so the DCSync answer is deterministic
       Set-ADAccountPassword -Identity 'Administrator' -Reset `
         -NewPassword (ConvertTo-SecureString '{{ admin_password }}' -AsPlainText -Force)
